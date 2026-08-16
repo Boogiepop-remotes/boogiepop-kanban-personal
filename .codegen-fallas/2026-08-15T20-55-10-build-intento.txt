@@ -1,0 +1,61 @@
+motivo: build-intento
+chars: 2122
+
+@@@SUMMARY
+Corrijo los errores TS6133 (imports y variables sin usar) en KanbanBoard.tsx y KanbanPage.tsx
+@@@EDIT src/components/KanbanBoard.tsx
+@@@FIND
+import { useState } from 'react'
+import { Badge, Button, Card, EmptyState, Input, Select, Stack } from '../ui'
+import type { Card as CardType, Columna, Prioridad, Area, Tablero } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+import { CardModal } from './CardModal'
+@@@REPLACE
+import { useState } from 'react'
+import { Badge, Button, Card, Input, Select } from '../ui'
+import type { Card as CardType, Columna, Prioridad, Area, Tablero } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+import { CardModal } from './CardModal'
+@@@ENDEDIT
+
+@@@EDIT src/components/KanbanBoard.tsx
+@@@FIND
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [overColumna, setOverColumna] = useState<string | null>(null)
+
+  const texto = filtroTexto.trim().toLowerCase()
+
+  const cardVisible = (card: CardType): boolean => {
+    if (filtroPrioridad && card.prioridad !== filtroPrioridad) return false
+    if (filtroArea && card.area !== filtroArea) return false
+    if (texto) {
+      const hay = `${card.titulo} ${card.descripcion}`.toLowerCase().includes(texto)
+      if (!hay) return false
+    }
+    return true
+  }
+@@@REPLACE
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [overColumna, setOverColumna] = useState<string | null>(null)
+
+  const texto = filtroTexto.trim().toLowerCase()
+
+  const cardVisible = (card: CardType): boolean => {
+    if (filtroPrioridad && card.prioridad !== filtroPrioridad) return false
+    if (filtroArea && card.area !== filtroArea) return false
+    if (texto) {
+      const hay = `${card.titulo} ${card.descripcion}`.toLowerCase().includes(texto)
+      if (!hay) return false
+    }
+    return true
+  }
+
+  const hayCards = tablero.columnas.some((col) => col.cardIds.length > 0)
+@@@ENDEDIT
+
+@@@EDIT src/pages/KanbanPage.tsx
+@@@FIND
+import { Section, Stack } from '../ui'
+@@@REPLACE
+import { Section } from '../ui'
+@@@ENDEDIT

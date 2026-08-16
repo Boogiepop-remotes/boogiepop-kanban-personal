@@ -1,0 +1,437 @@
+motivo: build-intento
+chars: 15639
+
+@@@SUMMARY
+Corregir errores de build en App.tsx: imports sin usar, Select sin options, Field sin htmlFor, y variable idx sin usar
+@@@FILE src/App.tsx
+import { useState, useEffect } from 'react';
+import { HashRouter, Routes, Route } from 'react-router-dom';
+import { Button, Card, Badge, Field, Input, Select, Stack, Grid, EmptyState, Text } from './ui';
+
+type Priority = 'baja' | 'media' | 'alta';
+type Area = 'trabajo' | 'personal' | 'estudio';
+
+interface CardItem {
+  id: string;
+  title: string;
+  description: string;
+  priority: Priority;
+  area: Area;
+  date?: string;
+}
+
+interface Column {
+  id: string;
+  title: string;
+  cards: CardItem[];
+}
+
+interface CardModalProps {
+  card: CardItem | null;
+  columnId: string;
+  onSave: (card: CardItem, columnId: string) => void;
+  onDelete: (cardId: string, columnId: string) => void;
+  onClose: () => void;
+}
+
+const DEFAULT_COLUMNS: Column[] = [
+  {
+    id: 'todo',
+    title: 'Por hacer',
+    cards: [
+      { id: 'c1', title: 'Planificar semana', description: 'Organizar tareas y prioridades', priority: 'media', area: 'personal' },
+      { id: 'c2', title: 'Leer documentación', description: 'Revisar docs de Vite', priority: 'baja', area: 'estudio' },
+    ],
+  },
+  {
+    id: 'doing',
+    title: 'En curso',
+    cards: [
+      { id: 'c3', title: 'Diseñar kanban', description: 'Definir columnas y cards', priority: 'alta', area: 'trabajo' },
+    ],
+  },
+  {
+    id: 'done',
+    title: 'Hecho',
+    cards: [],
+  },
+];
+
+const STORAGE_KEY = 'kanban-personal-state';
+
+function loadState(): Column[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Column[];
+      if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_COLUMNS;
+}
+
+const PRIORITY_OPTIONS = [
+  { value: 'baja', label: 'Baja' },
+  { value: 'media', label: 'Media' },
+  { value: 'alta', label: 'Alta' },
+];
+
+const AREA_OPTIONS = [
+  { value: 'trabajo', label: 'Trabajo' },
+  { value: 'personal', label: 'Personal' },
+  { value: 'estudio', label: 'Estudio' },
+];
+
+function CardModal({ card, columnId, onSave, onDelete, onClose }: CardModalProps) {
+  const [title, setTitle] = useState(card?.title ?? '');
+  const [description, setDescription] = useState(card?.description ?? '');
+  const [priority, setPriority] = useState<Priority>(card?.priority ?? 'media');
+  const [area, setArea] = useState<Area>(card?.area ?? 'personal');
+  const [date, setDate] = useState(card?.date ?? '');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  const handleSave = () => {
+    if (!title.trim()) return;
+    onSave(
+      {
+        id: card?.id ?? `c${Date.now()}`,
+        title: title.trim(),
+        description: description.trim(),
+        priority,
+        area,
+        date: date || undefined,
+      },
+      columnId
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-xl bg-background p-6 shadow-2xl border border-border"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Text className="text-lg font-display mb-4">{card ? 'Editar card' : 'Nueva card'}</Text>
+        <Stack gap="md">
+          <Field label="Título" htmlFor="card-title" required>
+            <Input id="card-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Título de la card" />
+          </Field>
+          <Field label="Descripción" htmlFor="card-desc">
+            <Input id="card-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descripción corta" />
+          </Field>
+          <Field label="Prioridad" htmlFor="card-priority">
+            <Select
+              id="card-priority"
+              value={priority}
+              options={PRIORITY_OPTIONS}
+              onChange={(e) => setPriority(e.target.value as Priority)}
+            />
+          </Field>
+          <Field label="Área" htmlFor="card-area">
+            <Select
+              id="card-area"
+              value={area}
+              options={AREA_OPTIONS}
+              onChange={(e) => setArea(e.target.value as Area)}
+            />
+          </Field>
+          <Field label="Fecha (opcional)" htmlFor="card-date">
+            <Input id="card-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            {card && (
+              <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
+                Eliminar
+              </Button>
+            )}
+            <Button variant="secondary" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button variant="primary" onClick={handleSave} disabled={!title.trim()}>
+              Guardar
+            </Button>
+          </div>
+        </Stack>
+        {confirmDelete && card && (
+          <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+            <Text className="mb-3">¿Eliminar esta card?</Text>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+                No
+              </Button>
+              <Button variant="primary" onClick={() => onDelete(card.id, columnId)}>
+                Sí, eliminar
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [columns, setColumns] = useState<Column[]>(loadState);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCard, setEditingCard] = useState<CardItem | null>(null);
+  const [editingColumnId, setEditingColumnId] = useState('');
+  const [filterPriority, setFilterPriority] = useState<Priority | 'todas'>('todas');
+  const [filterArea, setFilterArea] = useState<Area | 'todas'>('todas');
+  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(columns));
+  }, [columns]);
+
+  const addColumn = () => {
+    if (columns.length >= 6) return;
+    const newColumn: Column = {
+      id: `col-${Date.now()}`,
+      title: 'Nueva columna',
+      cards: [],
+    };
+    setColumns([...columns, newColumn]);
+  };
+
+  const updateColumnTitle = (columnId: string, title: string) => {
+    setColumns(columns.map((col) => (col.id === columnId ? { ...col, title } : col)));
+  };
+
+  const deleteColumn = (columnId: string) => {
+    setColumns(columns.filter((col) => col.id !== columnId));
+  };
+
+  const openNewCard = (columnId: string) => {
+    setEditingCard(null);
+    setEditingColumnId(columnId);
+    setModalOpen(true);
+  };
+
+  const openEditCard = (card: CardItem, columnId: string) => {
+    setEditingCard(card);
+    setEditingColumnId(columnId);
+    setModalOpen(true);
+  };
+
+  const saveCard = (card: CardItem, columnId: string) => {
+    setColumns(
+      columns.map((col) => {
+        if (col.id !== columnId) return col;
+        const exists = col.cards.some((c) => c.id === card.id);
+        return {
+          ...col,
+          cards: exists ? col.cards.map((c) => (c.id === card.id ? card : c)) : [...col.cards, card],
+        };
+      })
+    );
+    setModalOpen(false);
+  };
+
+  const deleteCard = (cardId: string, columnId: string) => {
+    setColumns(
+      columns.map((col) => (col.id === columnId ? { ...col, cards: col.cards.filter((c) => c.id !== cardId) } : col))
+    );
+    setModalOpen(false);
+  };
+
+  const moveCard = (cardId: string, fromColumnId: string, toColumnId: string) => {
+    if (fromColumnId === toColumnId) return;
+    setColumns(
+      columns.map((col) => {
+        if (col.id === fromColumnId) {
+          return { ...col, cards: col.cards.filter((c) => c.id !== cardId) };
+        }
+        if (col.id === toColumnId) {
+          const card = columns.find((c) => c.id === fromColumnId)?.cards.find((c) => c.id === cardId);
+          return card ? { ...col, cards: [...col.cards, card] } : col;
+        }
+        return col;
+      })
+    );
+  };
+
+  const filteredCards = (cards: CardItem[]) => {
+    return cards.filter((card) => {
+      if (filterPriority !== 'todas' && card.priority !== filterPriority) return false;
+      if (filterArea !== 'todas' && card.area !== filterArea) return false;
+      return true;
+    });
+  };
+
+  const allCards = columns.flatMap((col) => col.cards);
+  const filteredAllCards = allCards.filter((card) => {
+    if (filterPriority !== 'todas' && card.priority !== filterPriority) return false;
+    if (filterArea !== 'todas' && card.area !== filterArea) return false;
+    return true;
+  });
+
+  const priorityBadge = (p: Priority) => {
+    const tone = p === 'alta' ? 'warn' : p === 'media' ? 'accent' : 'muted';
+    return <Badge tone={tone}>{p}</Badge>;
+  };
+
+  const areaBadge = (a: Area) => {
+    return <Badge tone="ok">{a}</Badge>;
+  };
+
+  return (
+    <HashRouter>
+      <div className="min-h-screen bg-background text-foreground">
+        <div className="mx-auto max-w-7xl px-4 py-6">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <Text className="text-2xl font-display font-bold">Kanban Personal</Text>
+              <Text className="text-muted">Organizá tus tareas por área y prioridad</Text>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setDark(!dark)}>
+                {dark ? '☀️ Claro' : '🌙 Oscuro'}
+              </Button>
+              <Button variant="primary" size="sm" onClick={addColumn} disabled={columns.length >= 6}>
+                + Columna
+              </Button>
+            </div>
+          </div>
+
+          <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-border bg-surface p-4">
+            <Field label="Filtrar por prioridad" htmlFor="filter-priority">
+              <Select
+                id="filter-priority"
+                value={filterPriority}
+                options={[
+                  { value: 'todas', label: 'Todas' },
+                  ...PRIORITY_OPTIONS,
+                ]}
+                onChange={(e) => setFilterPriority(e.target.value as Priority | 'todas')}
+              />
+            </Field>
+            <Field label="Filtrar por área" htmlFor="filter-area">
+              <Select
+                id="filter-area"
+                value={filterArea}
+                options={[
+                  { value: 'todas', label: 'Todas' },
+                  ...AREA_OPTIONS,
+                ]}
+                onChange={(e) => setFilterArea(e.target.value as Area | 'todas')}
+              />
+            </Field>
+            <div className="flex items-end gap-2">
+              <Button
+                variant={viewMode === 'board' ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => setViewMode('board')}
+              >
+                Tablero
+              </Button>
+              <Button
+                variant={viewMode === 'list' ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => setViewMode('list')}
+              >
+                Lista
+              </Button>
+            </div>
+          </div>
+
+          {viewMode === 'board' ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {columns.map((col) => (
+                <div key={col.id} className="rounded-xl border border-border bg-surface p-4">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <input
+                      className="w-full bg-transparent font-display text-lg font-semibold outline-none"
+                      value={col.title}
+                      onChange={(e) => updateColumnTitle(col.id, e.target.value)}
+                    />
+                    <div className="flex shrink-0 gap-1">
+                      <Button variant="secondary" size="sm" onClick={() => openNewCard(col.id)}>
+                        +
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => deleteColumn(col.id)}>
+                        ×
+                      </Button>
+                    </div>
+                  </div>
+                  <Stack gap="sm">
+                    {filteredCards(col.cards).map((card) => (
+                      <Card key={card.id} className="bp-card-interactive cursor-pointer" onClick={() => openEditCard(card, col.id)}>
+                        <div className="flex items-start justify-between gap-2">
+                          <Text className="font-medium">{card.title}</Text>
+                          {priorityBadge(card.priority)}
+                        </div>
+                        {card.description && <Text className="text-sm text-muted">{card.description}</Text>}
+                        <div className="mt-2 flex items-center gap-2">
+                          {areaBadge(card.area)}
+                          {card.date && <Text className="text-xs text-muted">{card.date}</Text>}
+                        </div>
+                      </Card>
+                    ))}
+                    {filteredCards(col.cards).length === 0 && (
+                      <EmptyState title="Sin cards" hint="Agregá una card a esta columna" />
+                    )}
+                  </Stack>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border bg-surface p-4">
+              <Text className="mb-4 font-display text-lg font-semibold">Todas las cards</Text>
+              {filteredAllCards.length === 0 ? (
+                <EmptyState title="Sin resultados" hint="Probá cambiar los filtros" />
+              ) : (
+                <Stack gap="sm">
+                  {filteredAllCards.map((card) => {
+                    const col = columns.find((c) => c.cards.some((cc) => cc.id === card.id));
+                    return (
+                      <Card key={card.id} className="bp-card-interactive cursor-pointer" onClick={() => col && openEditCard(card, col.id)}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <Text className="font-medium">{card.title}</Text>
+                            {card.description && <Text className="text-sm text-muted">{card.description}</Text>}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {col && <Badge tone="muted">{col.title}</Badge>}
+                            {priorityBadge(card.priority)}
+                            {areaBadge(card.area)}
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </Stack>
+              )}
+            </div>
+          )}
+        </div>
+
+        {modalOpen && (
+          <CardModal
+            card={editingCard}
+            columnId={editingColumnId}
+            onSave={saveCard}
+            onDelete={deleteCard}
+            onClose={() => setModalOpen(false)}
+          />
+        )}
+      </div>
+    </HashRouter>
+  );
+}
+
+export default App;
+@@@END

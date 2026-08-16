@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "./ui/styles.css";
+@import './styles/theme.css';
+
+/*
+  Tokens de la app. Los componentes de src/ui leen las variables --bp-*,
+  así que cambiar el look de la app = cambiar estos valores, no los componentes.
+  Los tokens viven en styles/theme.css (módulo de diseño): cada modo (light y
+  dark) tiene su propia identidad visual.
+*/
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    min-height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}

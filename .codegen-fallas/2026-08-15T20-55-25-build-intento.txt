@@ -1,0 +1,272 @@
+motivo: build-intento
+chars: 9173
+
+@@@SUMMARY
+Corregir error de build: variable `hayCards` duplicada y imports sin usar
+@@@FILE src/components/KanbanBoard.tsx
+import { useState } from 'react'
+import { Badge, Button, Card, Input, Select } from '../ui'
+import type { Card as CardType, Columna, Prioridad, Area, Tablero } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+import { CardModal } from './CardModal'
+
+type KanbanBoardProps = {
+  tablero: Tablero
+  onTableroChange: (tablero: Tablero) => void
+}
+
+type DragState = {
+  cardId: string
+  columnaId: string
+}
+
+export function KanbanBoard({ tablero, onTableroChange }: KanbanBoardProps) {
+  const [filtroPrioridad, setFiltroPrioridad] = useState<Prioridad | ''>('')
+  const [filtroArea, setFiltroArea] = useState<Area | ''>('')
+  const [filtroTexto, setFiltroTexto] = useState('')
+  const [cardEditando, setCardEditando] = useState<CardType | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [overColumna, setOverColumna] = useState<string | null>(null)
+
+  const texto = filtroTexto.trim().toLowerCase()
+
+  const cardVisible = (card: CardType): boolean => {
+    if (filtroPrioridad && card.prioridad !== filtroPrioridad) return false
+    if (filtroArea && card.area !== filtroArea) return false
+    if (texto) {
+      const hay = `${card.titulo} ${card.descripcion}`.toLowerCase().includes(texto)
+      if (!hay) return false
+    }
+    return true
+  }
+
+  const moverCard = (cardId: string, columnaDestinoId: string, indexDestino?: number) => {
+    const columnas = tablero.columnas.map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    const origen = columnas.find((col) => col.cardIds.includes(cardId))
+    if (!origen) return
+
+    origen.cardIds = origen.cardIds.filter((id) => id !== cardId)
+
+    const destino = columnas.find((col) => col.id === columnaDestinoId)
+    if (!destino) return
+
+    if (indexDestino !== undefined) {
+      destino.cardIds.splice(indexDestino, 0, cardId)
+    } else {
+      destino.cardIds.push(cardId)
+    }
+
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const onDrop = (columnaId: string, indexDestino?: number) => {
+    if (!drag) return
+    moverCard(drag.cardId, columnaId, indexDestino)
+    setDrag(null)
+    setOverColumna(null)
+  }
+
+  const agregarCard = (columnaId: string) => {
+    const nueva: CardType = {
+      id: `card-${Date.now()}`,
+      titulo: 'Nueva tarjeta',
+      descripcion: '',
+      prioridad: 'media',
+      area: tablero.areas[0] ?? 'personal',
+    }
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, cardIds: [...col.cardIds, nueva.id] } : col,
+    )
+    onTableroChange({ ...tablero, columnas, cards: { ...tablero.cards, [nueva.id]: nueva } })
+    setCardEditando(nueva)
+  }
+
+  const guardarCard = (card: CardType) => {
+    onTableroChange({ ...tablero, cards: { ...tablero.cards, [card.id]: card } })
+    setCardEditando(null)
+  }
+
+  const borrarCard = (cardId: string) => {
+    const cards = { ...tablero.cards }
+    delete cards[cardId]
+    const columnas = tablero.columnas.map((col) => ({
+      ...col,
+      cardIds: col.cardIds.filter((id) => id !== cardId),
+    }))
+    onTableroChange({ ...tablero, cards, columnas })
+    setCardEditando(null)
+  }
+
+  const renombrarColumna = (columnaId: string, titulo: string) => {
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, titulo } : col,
+    )
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const agregarColumna = () => {
+    if (tablero.columnas.length >= 6) return
+    const nueva: Columna = {
+      id: `col-${Date.now()}`,
+      titulo: 'Nueva columna',
+      cardIds: [],
+    }
+    onTableroChange({ ...tablero, columnas: [...tablero.columnas, nueva] })
+  }
+
+  const quitarColumna = (columnaId: string) => {
+    if (tablero.columnas.length <= 2) return
+    const columna = tablero.columnas.find((col) => col.id === columnaId)
+    if (!columna) return
+    const cards = { ...tablero.cards }
+    columna.cardIds.forEach((id) => delete cards[id])
+    const columnas = tablero.columnas
+      .filter((col) => col.id !== columnaId)
+      .map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    onTableroChange({ ...tablero, cards, columnas })
+  }
+
+  const agregarArea = (area: string) => {
+    if (tablero.areas.includes(area)) return
+    onTableroChange({ ...tablero, areas: [...tablero.areas, area] })
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Filtros */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          placeholder="Buscar por título o descripción…"
+          value={filtroTexto}
+          onChange={(e) => setFiltroTexto(e.target.value)}
+          className="w-64"
+        />
+        <Select
+          value={filtroPrioridad}
+          onChange={(e) => setFiltroPrioridad(e.target.value as Prioridad | '')}
+          className="w-40"
+        >
+          <option value="">Todas las prioridades</option>
+          {(['baja', 'media', 'alta'] as Prioridad[]).map((p) => (
+            <option key={p} value={p}>
+              {PRIORIDAD_LABEL[p]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          value={filtroArea}
+          onChange={(e) => setFiltroArea(e.target.value as Area | '')}
+          className="w-40"
+        >
+          <option value="">Todas las áreas</option>
+          {tablero.areas.map((a) => (
+            <option key={a} value={a}>
+              {areaLabel(a)}
+            </option>
+          ))}
+        </Select>
+        <Button variant="secondary" size="sm" onClick={agregarColumna}>
+          + Columna
+        </Button>
+      </div>
+
+      {/* Columnas */}
+      <div className="flex gap-4 overflow-x-auto pb-4">
+        {tablero.columnas.map((columna) => (
+          <div
+            key={columna.id}
+            className={`flex min-w-[260px] flex-1 flex-col gap-3 rounded-xl border border-border bg-surface p-3 ${
+              overColumna === columna.id ? 'ring-2 ring-accent' : ''
+            }`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOverColumna(columna.id)
+            }}
+            onDragLeave={() => setOverColumna(null)}
+            onDrop={(e) => {
+              e.preventDefault()
+              onDrop(columna.id)
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Input
+                value={columna.titulo}
+                onChange={(e) => renombrarColumna(columna.id, e.target.value)}
+                className="font-semibold"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => quitarColumna(columna.id)}
+                disabled={tablero.columnas.length <= 2}
+              >
+                ✕
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {columna.cardIds
+                .map((id) => tablero.cards[id])
+                .filter(Boolean)
+                .filter(cardVisible)
+                .map((card) => (
+                  <Card
+                    key={card.id}
+                    draggable
+                    onDragStart={() => setDrag({ cardId: card.id, columnaId: columna.id })}
+                    onDragEnd={() => {
+                      setDrag(null)
+                      setOverColumna(null)
+                    }}
+                    onClick={() => setCardEditando(card)}
+                    className="cursor-pointer bp-card-interactive"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-medium text-foreground">{card.titulo}</span>
+                        <Badge tone={PRIORIDAD_TONE[card.prioridad]}>
+                          {PRIORIDAD_LABEL[card.prioridad]}
+                        </Badge>
+                      </div>
+                      {card.descripcion && (
+                        <p className="text-sm text-muted line-clamp-2">{card.descripcion}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="muted">{areaLabel(card.area)}</Badge>
+                        {card.fecha && (
+                          <span className="text-xs text-muted">{card.fecha}</span>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+            </div>
+
+            <Button variant="secondary" size="sm" onClick={() => agregarCard(columna.id)}>
+              + Agregar
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      {cardEditando && (
+        <CardModal
+          card={cardEditando}
+          areas={tablero.areas}
+          onGuardar={guardarCard}
+          onBorrar={borrarCard}
+          onCerrar={() => setCardEditando(null)}
+          onAgregarArea={agregarArea}
+        />
+      )}
+    </div>
+  )
+}
+@@@END
+
+@@@EDIT src/pages/KanbanPage.tsx
+@@@FIND
+import { Section, Stack } from '../ui'
+@@@REPLACE
+@@@ENDEDIT
+@@@END

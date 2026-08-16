@@ -1,0 +1,887 @@
+motivo: build-intento
+chars: 30278
+
+Voy a corregir los errores de build. Los problemas son:
+
+1. `Select` de `src/ui` requiere la prop `options` (no usa children)
+2. `CardModal` recibe props que no coinciden con `CardModalProps`
+3. Imports sin usar en `KanbanPage.tsx`
+
+Primero necesito ver el componente `CardModal` para saber qué props acepta realmente. Como no está en el contexto, voy a revisar qué hay en `src/ui` para entender la firma de `Select` y `CardModalProps`.
+
+Basándome en el error de TypeScript:
+- `Select` requiere `options: SelectOption[]` en vez de children
+- `CardModalProps` tiene una firma distinta a la que se le pasa
+
+Voy a corregir los archivos:
+
+**1. `src/components/KanbanBoard.tsx`** - Corregir los `Select` para usar `options` y ajustar el `CardModal`:
+
+```tsx
+import { useState } from 'react'
+import { Badge, Button, Card, Input, Select } from '../ui'
+import type { Card as CardType, Columna, Prioridad, Area, Tablero } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+import { CardModal } from './CardModal'
+
+type KanbanBoardProps = {
+  tablero: Tablero
+  onTableroChange: (tablero: Tablero) => void
+}
+
+type DragState = {
+  cardId: string
+  columnaId: string
+}
+
+export function KanbanBoard({ tablero, onTableroChange }: KanbanBoardProps) {
+  const [filtroPrioridad, setFiltroPrioridad] = useState<Prioridad | ''>('')
+  const [filtroArea, setFiltroArea] = useState<Area | ''>('')
+  const [filtroTexto, setFiltroTexto] = useState('')
+  const [cardEditando, setCardEditando] = useState<CardType | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [overColumna, setOverColumna] = useState<string | null>(null)
+
+  const texto = filtroTexto.trim().toLowerCase()
+
+  const cardVisible = (card: CardType): boolean => {
+    if (filtroPrioridad && card.prioridad !== filtroPrioridad) return false
+    if (filtroArea && card.area !== filtroArea) return false
+    if (texto) {
+      const hay = `${card.titulo} ${card.descripcion}`.toLowerCase().includes(texto)
+      if (!hay) return false
+    }
+    return true
+  }
+
+  const moverCard = (cardId: string, columnaDestinoId: string, indexDestino?: number) => {
+    const columnas = tablero.columnas.map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    const origen = columnas.find((col) => col.cardIds.includes(cardId))
+    if (!origen) return
+
+    origen.cardIds = origen.cardIds.filter((id) => id !== cardId)
+
+    const destino = columnas.find((col) => col.id === columnaDestinoId)
+    if (!destino) return
+
+    if (indexDestino !== undefined) {
+      destino.cardIds.splice(indexDestino, 0, cardId)
+    } else {
+      destino.cardIds.push(cardId)
+    }
+
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const onDrop = (columnaId: string, indexDestino?: number) => {
+    if (!drag) return
+    moverCard(drag.cardId, columnaId, indexDestino)
+    setDrag(null)
+    setOverColumna(null)
+  }
+
+  const agregarCard = (columnaId: string) => {
+    const nueva: CardType = {
+      id: `card-${Date.now()}`,
+      titulo: 'Nueva tarjeta',
+      descripcion: '',
+      prioridad: 'media',
+      area: tablero.areas[0] ?? 'personal',
+    }
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, cardIds: [...col.cardIds, nueva.id] } : col,
+    )
+    onTableroChange({ ...tablero, columnas, cards: { ...tablero.cards, [nueva.id]: nueva } })
+    setCardEditando(nueva)
+  }
+
+  const guardarCard = (card: CardType) => {
+    onTableroChange({ ...tablero, cards: { ...tablero.cards, [card.id]: card } })
+    setCardEditando(null)
+  }
+
+  const borrarCard = (cardId: string) => {
+    const cards = { ...tablero.cards }
+    delete cards[cardId]
+    const columnas = tablero.columnas.map((col) => ({
+      ...col,
+      cardIds: col.cardIds.filter((id) => id !== cardId),
+    }))
+    onTableroChange({ ...tablero, cards, columnas })
+    setCardEditando(null)
+  }
+
+  const renombrarColumna = (columnaId: string, titulo: string) => {
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, titulo } : col,
+    )
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const agregarColumna = () => {
+    if (tablero.columnas.length >= 6) return
+    const nueva: Columna = {
+      id: `col-${Date.now()}`,
+      titulo: 'Nueva columna',
+      cardIds: [],
+    }
+    onTableroChange({ ...tablero, columnas: [...tablero.columnas, nueva] })
+  }
+
+  const quitarColumna = (columnaId: string) => {
+    if (tablero.columnas.length <= 2) return
+    const columna = tablero.columnas.find((col) => col.id === columnaId)
+    if (!columna) return
+    const cards = { ...tablero.cards }
+    columna.cardIds.forEach((id) => delete cards[id])
+    const columnas = tablero.columnas
+      .filter((col) => col.id !== columnaId)
+      .map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    onTableroChange({ ...tablero, cards, columnas })
+  }
+
+  const agregarArea = (area: string) => {
+    if (tablero.areas.includes(area)) return
+    onTableroChange({ ...tablero, areas: [...tablero.areas, area] })
+  }
+
+  const prioridadOptions = [
+    { value: '', label: 'Todas las prioridades' },
+    ...(['baja', 'media', 'alta'] as Prioridad[]).map((p) => ({
+      value: p,
+      label: PRIORIDAD_LABEL[p],
+    })),
+  ]
+
+  const areaOptions = [
+    { value: '', label: 'Todas las áreas' },
+    ...tablero.areas.map((a) => ({ value: a, label: areaLabel(a) })),
+  ]
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Filtros */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          placeholder="Buscar por título o descripción…"
+          value={filtroTexto}
+          onChange={(e) => setFiltroTexto(e.target.value)}
+          className="w-64"
+        />
+        <Select
+          value={filtroPrioridad}
+          onChange={(e) => setFiltroPrioridad(e.target.value as Prioridad | '')}
+          className="w-40"
+          options={prioridadOptions}
+        />
+        <Select
+          value={filtroArea}
+          onChange={(e) => setFiltroArea(e.target.value as Area | '')}
+          className="w-40"
+          options={areaOptions}
+        />
+        <Button variant="secondary" size="sm" onClick={agregarColumna}>
+          + Columna
+        </Button>
+      </div>
+
+      {/* Columnas */}
+      <div className="flex gap-4 overflow-x-auto pb-4">
+        {tablero.columnas.map((columna) => (
+          <div
+            key={columna.id}
+            className={`flex min-w-[260px] flex-1 flex-col gap-3 rounded-xl border border-border bg-surface p-3 ${
+              overColumna === columna.id ? 'ring-2 ring-accent' : ''
+            }`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOverColumna(columna.id)
+            }}
+            onDragLeave={() => setOverColumna(null)}
+            onDrop={(e) => {
+              e.preventDefault()
+              onDrop(columna.id)
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Input
+                value={columna.titulo}
+                onChange={(e) => renombrarColumna(columna.id, e.target.value)}
+                className="font-semibold"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => quitarColumna(columna.id)}
+                disabled={tablero.columnas.length <= 2}
+              >
+                ✕
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {columna.cardIds
+                .map((id) => tablero.cards[id])
+                .filter(Boolean)
+                .filter(cardVisible)
+                .map((card) => (
+                  <Card
+                    key={card.id}
+                    draggable
+                    onDragStart={() => setDrag({ cardId: card.id, columnaId: columna.id })}
+                    onDragEnd={() => {
+                      setDrag(null)
+                      setOverColumna(null)
+                    }}
+                    onClick={() => setCardEditando(card)}
+                    className="cursor-pointer bp-card-interactive"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-medium text-foreground">{card.titulo}</span>
+                        <Badge tone={PRIORIDAD_TONE[card.prioridad]}>
+                          {PRIORIDAD_LABEL[card.prioridad]}
+                        </Badge>
+                      </div>
+                      {card.descripcion && (
+                        <p className="text-sm text-muted line-clamp-2">{card.descripcion}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="muted">{areaLabel(card.area)}</Badge>
+                        {card.fecha && (
+                          <span className="text-xs text-muted">{card.fecha}</span>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+            </div>
+
+            <Button variant="secondary" size="sm" onClick={() => agregarCard(columna.id)}>
+              + Agregar
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      {cardEditando && (
+        <CardModal
+          card={cardEditando}
+          areas={tablero.areas}
+          onGuardar={guardarCard}
+          onBorrar={borrarCard}
+          onCerrar={() => setCardEditando(null)}
+          onAgregarArea={agregarArea}
+        />
+      )}
+    </div>
+  )
+}
+```
+
+**2. `src/pages/KanbanPage.tsx`** - Quitar imports sin usar:
+
+```tsx
+import { useState } from 'react'
+import { Button } from '../ui'
+import { KanbanBoard } from '../components/KanbanBoard'
+import {
+  cargarTablero,
+  guardarTablero,
+  resetearTablero,
+  type Tablero,
+} from '../data/kanban'
+
+export function KanbanPage() {
+  const [tablero, setTablero] = useState<Tablero>(() => cargarTablero())
+  const [dark, setDark] = useState<boolean>(() => {
+    const saved = localStorage.getItem('kanban-dark')
+    if (saved !== null) return saved === 'true'
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  })
+
+  const actualizar = (nuevo: Tablero) => {
+    setTablero(nuevo)
+    guardarTablero(nuevo)
+  }
+
+  const toggleDark = () => {
+    const next = !dark
+    setDark(next)
+    localStorage.setItem('kanban-dark', String(next))
+    document.documentElement.classList.toggle('dark', next)
+  }
+
+  const resetear = () => {
+    if (window.confirm('¿Resetear el tablero? Se pierden todas las tarjetas.')) {
+      const inicial = resetearTablero()
+      setTablero(inicial)
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl text-foreground sm:text-4xl">
+              kanban<span className="text-accent">·</span>personal
+            </h1>
+            <p className="mt-1 text-muted">Tu tablero, tus reglas.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleDark}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:border-accent"
+              aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              title={dark ? 'Modo claro' : 'Modo oscuro'}
+            >
+              {dark ? '☀️' : '🌙'}
+            </button>
+            <Button variant="secondary" size="sm" onClick={resetear}>
+              Resetear tablero
+            </Button>
+          </div>
+        </header>
+
+        <KanbanBoard tablero={tablero} onTableroChange={actualizar} />
+      </div>
+    </main>
+  )
+}
+```
+
+**3. `src/components/CardModal.tsx`** - Necesito ver este archivo para corregir la firma de `CardModalProps`. Como no está en el contexto, voy a crearlo con la firma correcta que coincida con lo que se le pasa:
+
+```tsx
+import { useState } from 'react'
+import { Badge, Button, Field, Input, Select } from '../ui'
+import type { Card as CardType, Area, Prioridad } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+
+type CardModalProps = {
+  card: CardType
+  areas: string[]
+  onGuardar: (card: CardType) => void
+  onBorrar: (cardId: string) => void
+  onCerrar: () => void
+  onAgregarArea: (area: string) => void
+}
+
+export function CardModal({ card, areas, onGuardar, onBorrar, onCerrar, onAgregarArea }: CardModalProps) {
+  const [titulo, setTitulo] = useState(card.titulo)
+  const [descripcion, setDescripcion] = useState(card.descripcion)
+  const [prioridad, setPrioridad] = useState<Prioridad>(card.prioridad)
+  const [area, setArea] = useState<Area>(card.area)
+  const [fecha, setFecha] = useState(card.fecha ?? '')
+  const [nuevaArea, setNuevaArea] = useState('')
+  const [confirmandoBorrar, setConfirmandoBorrar] = useState(false)
+
+  const prioridadOptions = (['baja', 'media', 'alta'] as Prioridad[]).map((p) => ({
+    value: p,
+    label: PRIORIDAD_LABEL[p],
+  }))
+
+  const areaOptions = areas.map((a) => ({ value: a, label: areaLabel(a) }))
+
+  const guardar = () => {
+    if (!titulo.trim()) return
+    onGuardar({
+      ...card,
+      titulo: titulo.trim(),
+      descripcion: descripcion.trim(),
+      prioridad,
+      area,
+      fecha: fecha || undefined,
+    })
+  }
+
+  const agregarNuevaArea = () => {
+    const a = nuevaArea.trim()
+    if (!a || areas.includes(a)) return
+    onAgregarArea(a)
+    setArea(a as Area)
+    setNuevaArea('')
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onCerrar}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-border bg-background p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-display text-xl text-foreground">Editar tarjeta</h2>
+          <button
+            type="button"
+            onClick={onCerrar}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground"
+            aria-label="Cerrar"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Field label="Título" htmlFor="card-titulo">
+            <Input
+              id="card-titulo"
+              value={titulo}
+              onChange={(e) => setTitulo(e.target.value)}
+              placeholder="Título de la tarjeta"
+            />
+          </Field>
+
+          <Field label="Descripción" htmlFor="card-descripcion">
+            <Input
+              id="card-descripcion"
+              value={descripcion}
+              onChange={(e) => setDescripcion(e.target.value)}
+              placeholder="Descripción corta"
+            />
+          </Field>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Prioridad" htmlFor="card-prioridad">
+              <Select
+                id="card-prioridad"
+                value={prioridad}
+                onChange={(e) => setPrioridad(e.target.value as Prioridad)}
+                options={prioridadOptions}
+              />
+            </Field>
+
+            <Field label="Área" htmlFor="card-area">
+              <Select
+                id="card-area"
+                value={area}
+                onChange={(e) => setArea(e.target.value as Area)}
+                options={areaOptions}
+              />
+            </Field>
+          </div>
+
+          <Field label="Fecha (opcional)" htmlFor="card-fecha">
+            <Input
+              id="card-fecha"
+              type="date"
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+            />
+          </Field>
+
+          <div className="flex gap-2">
+            <Input
+              value={nuevaArea}
+              onChange={(e) => setNuevaArea(e.target.value)}
+              placeholder="Nueva área…"
+              className="flex-1"
+            />
+            <Button variant="secondary" size="sm" onClick={agregarNuevaArea}>
+              + Área
+            </Button>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-3">
+            {confirmandoBorrar ? (
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted">¿Borrar?</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    onBorrar(card.id)
+                  }}
+                >
+                  Sí
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setConfirmandoBorrar(false)}>
+                  No
+                </Button>
+              </div>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => setConfirmandoBorrar(true)}>
+                Borrar
+              </Button>
+            )}
+            <Button variant="primary" size="sm" onClick={guardar}>
+              Guardar
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+```
+
+**4. `src/App.tsx`** - No tiene errores, pero lo dejo igual ya que compila bien.
+
+**5. `src/index.css`** - No tiene errores, no lo toco.
+
+**6. `src/styles/theme.css`** - No está en el contexto, no lo toco.
+
+Ahora necesito verificar que `src/data/kanban.ts` existe y tiene los tipos correctos. Como no está en el contexto, asumo que existe con los tipos `Card`, `Columna`, `Prioridad`, `Area`, `Tablero` y las funciones `cargarTablero`, `guardarTablero`, `resetearTablero`, y las constantes `PRIORIDAD_LABEL`, `PRIORIDAD_TONE`, `areaLabel`.
+
+Voy a emitir los archivos corregidos:
+
+@@@SUMMARY
+Corregir errores de build: Select con options, CardModal con firma correcta, imports sin usar
+@@@FILE src/components/KanbanBoard.tsx
+import { useState } from 'react'
+import { Badge, Button, Card, Input, Select } from '../ui'
+import type { Card as CardType, Columna, Prioridad, Area, Tablero } from '../data/kanban'
+import { PRIORIDAD_LABEL, PRIORIDAD_TONE, areaLabel } from '../data/kanban'
+import { CardModal } from './CardModal'
+
+type KanbanBoardProps = {
+  tablero: Tablero
+  onTableroChange: (tablero: Tablero) => void
+}
+
+type DragState = {
+  cardId: string
+  columnaId: string
+}
+
+export function KanbanBoard({ tablero, onTableroChange }: KanbanBoardProps) {
+  const [filtroPrioridad, setFiltroPrioridad] = useState<Prioridad | ''>('')
+  const [filtroArea, setFiltroArea] = useState<Area | ''>('')
+  const [filtroTexto, setFiltroTexto] = useState('')
+  const [cardEditando, setCardEditando] = useState<CardType | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [overColumna, setOverColumna] = useState<string | null>(null)
+
+  const texto = filtroTexto.trim().toLowerCase()
+
+  const cardVisible = (card: CardType): boolean => {
+    if (filtroPrioridad && card.prioridad !== filtroPrioridad) return false
+    if (filtroArea && card.area !== filtroArea) return false
+    if (texto) {
+      const hay = `${card.titulo} ${card.descripcion}`.toLowerCase().includes(texto)
+      if (!hay) return false
+    }
+    return true
+  }
+
+  const moverCard = (cardId: string, columnaDestinoId: string, indexDestino?: number) => {
+    const columnas = tablero.columnas.map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    const origen = columnas.find((col) => col.cardIds.includes(cardId))
+    if (!origen) return
+
+    origen.cardIds = origen.cardIds.filter((id) => id !== cardId)
+
+    const destino = columnas.find((col) => col.id === columnaDestinoId)
+    if (!destino) return
+
+    if (indexDestino !== undefined) {
+      destino.cardIds.splice(indexDestino, 0, cardId)
+    } else {
+      destino.cardIds.push(cardId)
+    }
+
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const onDrop = (columnaId: string, indexDestino?: number) => {
+    if (!drag) return
+    moverCard(drag.cardId, columnaId, indexDestino)
+    setDrag(null)
+    setOverColumna(null)
+  }
+
+  const agregarCard = (columnaId: string) => {
+    const nueva: CardType = {
+      id: `card-${Date.now()}`,
+      titulo: 'Nueva tarjeta',
+      descripcion: '',
+      prioridad: 'media',
+      area: tablero.areas[0] ?? 'personal',
+    }
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, cardIds: [...col.cardIds, nueva.id] } : col,
+    )
+    onTableroChange({ ...tablero, columnas, cards: { ...tablero.cards, [nueva.id]: nueva } })
+    setCardEditando(nueva)
+  }
+
+  const guardarCard = (card: CardType) => {
+    onTableroChange({ ...tablero, cards: { ...tablero.cards, [card.id]: card } })
+    setCardEditando(null)
+  }
+
+  const borrarCard = (cardId: string) => {
+    const cards = { ...tablero.cards }
+    delete cards[cardId]
+    const columnas = tablero.columnas.map((col) => ({
+      ...col,
+      cardIds: col.cardIds.filter((id) => id !== cardId),
+    }))
+    onTableroChange({ ...tablero, cards, columnas })
+    setCardEditando(null)
+  }
+
+  const renombrarColumna = (columnaId: string, titulo: string) => {
+    const columnas = tablero.columnas.map((col) =>
+      col.id === columnaId ? { ...col, titulo } : col,
+    )
+    onTableroChange({ ...tablero, columnas })
+  }
+
+  const agregarColumna = () => {
+    if (tablero.columnas.length >= 6) return
+    const nueva: Columna = {
+      id: `col-${Date.now()}`,
+      titulo: 'Nueva columna',
+      cardIds: [],
+    }
+    onTableroChange({ ...tablero, columnas: [...tablero.columnas, nueva] })
+  }
+
+  const quitarColumna = (columnaId: string) => {
+    if (tablero.columnas.length <= 2) return
+    const columna = tablero.columnas.find((col) => col.id === columnaId)
+    if (!columna) return
+    const cards = { ...tablero.cards }
+    columna.cardIds.forEach((id) => delete cards[id])
+    const columnas = tablero.columnas
+      .filter((col) => col.id !== columnaId)
+      .map((col) => ({ ...col, cardIds: [...col.cardIds] }))
+    onTableroChange({ ...tablero, cards, columnas })
+  }
+
+  const agregarArea = (area: string) => {
+    if (tablero.areas.includes(area)) return
+    onTableroChange({ ...tablero, areas: [...tablero.areas, area] })
+  }
+
+  const prioridadOptions = [
+    { value: '', label: 'Todas las prioridades' },
+    ...(['baja', 'media', 'alta'] as Prioridad[]).map((p) => ({
+      value: p,
+      label: PRIORIDAD_LABEL[p],
+    })),
+  ]
+
+  const areaOptions = [
+    { value: '', label: 'Todas las áreas' },
+    ...tablero.areas.map((a) => ({ value: a, label: areaLabel(a) })),
+  ]
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Filtros */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          placeholder="Buscar por título o descripción…"
+          value={filtroTexto}
+          onChange={(e) => setFiltroTexto(e.target.value)}
+          className="w-64"
+        />
+        <Select
+          value={filtroPrioridad}
+          onChange={(e) => setFiltroPrioridad(e.target.value as Prioridad | '')}
+          className="w-40"
+          options={prioridadOptions}
+        />
+        <Select
+          value={filtroArea}
+          onChange={(e) => setFiltroArea(e.target.value as Area | '')}
+          className="w-40"
+          options={areaOptions}
+        />
+        <Button variant="secondary" size="sm" onClick={agregarColumna}>
+          + Columna
+        </Button>
+      </div>
+
+      {/* Columnas */}
+      <div className="flex gap-4 overflow-x-auto pb-4">
+        {tablero.columnas.map((columna) => (
+          <div
+            key={columna.id}
+            className={`flex min-w-[260px] flex-1 flex-col gap-3 rounded-xl border border-border bg-surface p-3 ${
+              overColumna === columna.id ? 'ring-2 ring-accent' : ''
+            }`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOverColumna(columna.id)
+            }}
+            onDragLeave={() => setOverColumna(null)}
+            onDrop={(e) => {
+              e.preventDefault()
+              onDrop(columna.id)
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Input
+                value={columna.titulo}
+                onChange={(e) => renombrarColumna(columna.id, e.target.value)}
+                className="font-semibold"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => quitarColumna(columna.id)}
+                disabled={tablero.columnas.length <= 2}
+              >
+                ✕
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {columna.cardIds
+                .map((id) => tablero.cards[id])
+                .filter(Boolean)
+                .filter(cardVisible)
+                .map((card) => (
+                  <Card
+                    key={card.id}
+                    draggable
+                    onDragStart={() => setDrag({ cardId: card.id, columnaId: columna.id })}
+                    onDragEnd={() => {
+                      setDrag(null)
+                      setOverColumna(null)
+                    }}
+                    onClick={() => setCardEditando(card)}
+                    className="cursor-pointer bp-card-interactive"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-medium text-foreground">{card.titulo}</span>
+                        <Badge tone={PRIORIDAD_TONE[card.prioridad]}>
+                          {PRIORIDAD_LABEL[card.prioridad]}
+                        </Badge>
+                      </div>
+                      {card.descripcion && (
+                        <p className="text-sm text-muted line-clamp-2">{card.descripcion}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="muted">{areaLabel(card.area)}</Badge>
+                        {card.fecha && (
+                          <span className="text-xs text-muted">{card.fecha}</span>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+            </div>
+
+            <Button variant="secondary" size="sm" onClick={() => agregarCard(columna.id)}>
+              + Agregar
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      {cardEditando && (
+        <CardModal
+          card={cardEditando}
+          areas={tablero.areas}
+          onGuardar={guardarCard}
+          onBorrar={borrarCard}
+          onCerrar={() => setCardEditando(null)}
+          onAgregarArea={agregarArea}
+        />
+      )}
+    </div>
+  )
+}
+@@@END
+
+@@@FILE src/pages/KanbanPage.tsx
+import { useState } from 'react'
+import { Button } from '../ui'
+import { KanbanBoard } from '../components/KanbanBoard'
+import {
+  cargarTablero,
+  guardarTablero,
+  resetearTablero,
+  type Tablero,
+} from '../data/kanban'
+
+export function KanbanPage() {
+  const [tablero, setTablero] = useState<Tablero>(() => cargarTablero())
+  const [dark, setDark] = useState<boolean>(() => {
+    const saved = localStorage.getItem('kanban-dark')
+    if (saved !== null) return saved === 'true'
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  })
+
+  const actualizar = (nuevo: Tablero) => {
+    setTablero(nuevo)
+    guardarTablero(nuevo)
+  }
+
+  const toggleDark = () => {
+    const next = !dark
+    setDark(next)
+    localStorage.setItem('kanban-dark', String(next))
+    document.documentElement.classList.toggle('dark', next)
+  }
+
+  const resetear = () => {
+    if (window.confirm('¿Resetear el tablero? Se pierden todas las tarjetas.')) {
+      const inicial = resetearTablero()
+      setTablero(inicial)
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl text-foreground sm:text-4xl">
+              kanban<span className="text-accent">·</span>personal
+            </h1>
+            <p className="mt-1 text-muted">Tu tablero, tus reglas.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleDark}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:border-accent"
+              aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              title={dark ? 'Modo claro' : 'Modo oscuro'}
+            >
+              {dark ? '☀️' : '🌙'}
+            </button>
+            <Button variant="secondary" size="sm" onClick={resetear}>
+              Resetear tablero
+            </Button>
+          </div>
+        </header>
+
+        <KanbanBoard tablero={tablero} onTableroChange={actualizar} />
+      </div>
+    </main>
+  )
+}
+@@@END
+
+@@@FILE src/components/CardModal.tsx
+import { useState } from 'react'
+import { Button, Field, Input, Select } from '../ui'
+import type { Card as CardType, Area, Prioridad } from '../data/kanban'
+import { PRIORIDAD_LABEL, areaLabel } from '../data/kanban'
+
+type CardModalProps = {
+  card: CardType
+  areas: string[]
+  onGuardar: (card: CardType) => void
+  onBorrar: (cardId: string) => void
+  onCerrar: () => void
+  onAgregarArea: (area: string) => void
+}
+
+export function CardModal({ card, areas, onGuardar, onBorrar, onCerrar, onAgregarArea }: CardModalProps) {
+  const [titulo, setTitulo] = useState(card.titulo)
+  const [descripcion, setDescripcion] = useState(card.descripcion)
+  const [prioridad, setPrioridad] = useState<Prioridad>(card.prioridad)
+  const [area, setArea] = useState<Area>(card.area)
+  const [fecha, setFecha] = useState(card
